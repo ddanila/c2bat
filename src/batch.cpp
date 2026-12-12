@@ -10,6 +10,7 @@ namespace {
 void write(const std::filesystem::path& path, const std::string& text) {
     std::ofstream file(path, std::ios::binary);
     for (char ch : text) { if (ch == '\n') file.put('\r'); file.put(ch); }
+    file.close();
     if (!file) throw std::runtime_error("cannot write " + path.string());
 }
 std::string encode(int value) {
@@ -176,6 +177,7 @@ void emit_batch(const Program& program, const std::filesystem::path& directory) 
     main << ":ERROR\nECHO C2BAT ERROR: %CBERR%\n:END\n";
     write(directory / "RUN.BAT", main.str());
     std::ofstream listing(directory / "PROGRAM.IR"); listing << disassemble(program);
+    listing.close();
     if (!listing) throw std::runtime_error("cannot write instruction listing");
 }
 } // namespace c2bat

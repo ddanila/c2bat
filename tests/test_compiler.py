@@ -1,5 +1,6 @@
 """Behavioral checks; no external DOS installation required."""
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -86,4 +87,17 @@ with tempfile.TemporaryDirectory() as temporary:
     before = (out / 'RUN.BAT').read_bytes()
     result = subprocess.run([compiler, str(source), '-o', str(out)], capture_output=True)
     require(result.returncode == 1 and (out / 'RUN.BAT').read_bytes() == before, result)
+
+    # Small buffered writes can fail only when the stream closes.
+    if hasattr(signal, 'SIGXFSZ'):
+        import resource
+
+        def limit_output():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (512, 512))
+
+        result = subprocess.run([compiler, str(source), '-o', str(root / 'limited')],
+                                preexec_fn=limit_output, capture_output=True, text=True)
+        require(result.returncode == 1 and 'cannot write' in result.stderr, result)
+
 print(f'PASS: {len(CASES)} VM cases, {native_count} native C comparisons, diagnostics, and DOS file format')
