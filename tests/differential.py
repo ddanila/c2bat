@@ -4,6 +4,12 @@ import shutil
 import subprocess
 
 
+def require(condition, detail):
+    """Keep checks active even when Python runs with -O."""
+    if not condition:
+        raise AssertionError(detail)
+
+
 def check_programs(compiler, cases, directory):
     directory = pathlib.Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -14,9 +20,10 @@ def check_programs(compiler, cases, directory):
         result = subprocess.run([str(compiler), '--run', str(path)],
                                 capture_output=True, text=True, timeout=10)
         if expected is None:
-            assert result.returncode == 1 and 'range error' in result.stderr, (name, result)
+            require(result.returncode == 1 and 'range error' in result.stderr, (name, result))
         else:
-            assert result.returncode == 0 and result.stdout == f'RESULT={expected}\n', (name, result)
+            require(result.returncode == 0 and result.stdout == f'RESULT={expected}\n',
+                    (name, expected, result))
             successful.append((name, source, expected))
 
     cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
@@ -46,5 +53,5 @@ def check_programs(compiler, cases, directory):
         raise RuntimeError('Native C build failed:\n' + build.stderr)
     result = subprocess.run([str(executable)], check=True, capture_output=True, text=True, timeout=10)
     expected = ''.join(f'{name}={value}\n' for name, _, value in successful)
-    assert result.stdout == expected, ('native C disagrees', result.stdout, expected)
+    require(result.stdout == expected, ('native C disagrees', result.stdout, expected))
     return len(successful)

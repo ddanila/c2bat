@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 from cases import CASES
-from differential import check_programs
+from differential import check_programs, require
 
 compiler = str(pathlib.Path(sys.argv[1]).resolve())
 with tempfile.TemporaryDirectory() as temporary:
@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as temporary:
         'int main(void) { /* unfinished',
     ]:
         result = invoke(text, '--ir')
-        assert result.returncode == 1, (text, result)
+        require(result.returncode == 1, (text, result))
 
     # Boundaries: distinguish exactly supported stack/local counts from overflow.
     for count in (16, 17):
@@ -47,10 +47,10 @@ with tempfile.TemporaryDirectory() as temporary:
         for _ in range(count - 1):
             expr = '0+(' + expr + ')'
         result = invoke('int main(void) { return ' + expr + '; }', '--run')
-        assert result.returncode == (0 if count == 16 else 1), result
+        require(result.returncode == (0 if count == 16 else 1), result)
         declarations = ''.join(f'int x{i}={i};' for i in range(count))
         result = invoke('int main(void) {' + declarations + 'return x0;}', '--run')
-        assert result.returncode == (0 if count == 16 else 1), result
+        require(result.returncode == (0 if count == 16 else 1), result)
 
     # Multiline source locations survive lowering; source metacharacters never
     # become commands through the diagnostic comments.
@@ -62,10 +62,10 @@ with tempfile.TemporaryDirectory() as temporary:
     annotated = root / 'annotated'
     subprocess.run([compiler, str(source), '-o', str(annotated)], check=True)
     batch = (annotated / 'RUN.BAT').read_text()
-    assert 'STORE 0 - C line 3' in batch and 'ADD - C line 4' in batch
-    assert 'RETURN - C line 5' in batch and 'BAD.TXT' not in batch
+    require('STORE 0 - C line 3' in batch and 'ADD - C line 4' in batch, batch)
+    require('RETURN - C line 5' in batch and 'BAD.TXT' not in batch, batch)
     result = invoke('int main(void) {\n return 32767+1;\n}', '--run')
-    assert result.returncode == 1 and 'C line 2' in result.stderr, result
+    require(result.returncode == 1 and 'C line 2' in result.stderr, result)
 
     # Emission is not evaluation: even a nonterminating program can be compiled.
     source.write_text('int main(void) { while(1) { } }')
@@ -73,17 +73,17 @@ with tempfile.TemporaryDirectory() as temporary:
     subprocess.run([compiler, str(source), '-o', str(out)], check=True)
     for path in out.glob('*.BAT'):
         data = path.read_bytes()
-        assert b'\r\n' in data and b'\n' not in data.replace(b'\r\n', b'')
-        assert max(map(len, data.splitlines())) < 128
-        assert len(path.stem) <= 8
+        require(b'\r\n' in data and b'\n' not in data.replace(b'\r\n', b''), path)
+        require(max(map(len, data.splitlines())) < 128, path)
+        require(len(path.stem) <= 8, path)
         for line in data.splitlines():
             if line.startswith(b':'):
-                assert len(line[1:]) <= 8
+                require(len(line[1:]) <= 8, line)
     text = (out / 'RUN.BAT').read_text()
-    assert 'REM 0 - PUSH 1 - C line 1' in text
-    assert ':I0\n' in text  # while condition is a jump target
-    assert ':I1\n' not in text  # ordinary instructions have no labels
+    require('REM 0 - PUSH 1 - C line 1' in text, text)
+    require(':I0\n' in text, text)  # while condition is a jump target
+    require(':I1\n' not in text, text)  # ordinary instructions have no labels
     before = (out / 'RUN.BAT').read_bytes()
     result = subprocess.run([compiler, str(source), '-o', str(out)], capture_output=True)
-    assert result.returncode == 1 and (out / 'RUN.BAT').read_bytes() == before
+    require(result.returncode == 1 and (out / 'RUN.BAT').read_bytes() == before, result)
 print(f'PASS: {len(CASES)} VM cases, {native_count} native C comparisons, diagnostics, and DOS file format')
